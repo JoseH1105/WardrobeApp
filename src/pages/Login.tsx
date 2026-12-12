@@ -16,7 +16,7 @@ export default function Login() {
     const res =
       mode === 'in'
         ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password })
+        : await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } })
     setBusy(false)
     if (res.error) setMsg(res.error.message === 'Invalid login credentials' ? 'Correo o contraseña incorrectos' : res.error.message)
     else if (mode === 'up' && !res.data.session) setMsg('Revisa tu correo para confirmar la cuenta.')
