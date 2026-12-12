@@ -49,9 +49,9 @@ export default defineConfig({
             urlPattern: ({ url }) => url.pathname.includes('/storage/v1/object/sign/'),
             handler: 'CacheFirst',
             options: {
-              cacheName: 'prendas',
+              cacheName: 'prendas-v2',
               expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 },
-              cacheableResponse: { statuses: [0, 200] },
+              cacheableResponse: { statuses: [200] },
             },
           },
         ],

@@ -1,4 +1,5 @@
 import { dominantColor } from './color'
+import { cleanCutout } from './cutout'
 
 export interface ProcessedImage {
   blob: Blob
@@ -46,36 +47,18 @@ export async function processPhoto(file: Blob, onProgress?: Progress): Promise<P
   onProgress?.('Recortando', 0.9)
 
   const full = await toCanvas(cut, 1024)
-  const ctx = full.getContext('2d', { willReadFrequently: true })!
-  const { data, width, height } = ctx.getImageData(0, 0, full.width, full.height)
-
-  // Bounding box de píxeles opacos
-  let minX = width
-  let minY = height
-  let maxX = -1
-  let maxY = -1
-  let opaque = 0
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      if (data[(y * width + x) * 4 + 3] > 40) {
-        opaque++
-        if (x < minX) minX = x
-        if (x > maxX) maxX = x
-        if (y < minY) minY = y
-        if (y > maxY) maxY = y
-      }
-    }
-  if (maxX < 0) throw new Error('No se detectó ninguna prenda en la foto')
-
-  const bw = maxX - minX + 1
-  const bh = maxY - minY + 1
+  const clean = cleanCutout(full).canvas
+  const bw = clean.width
+  const bh = clean.height
   const scale = Math.min(1, 800 / Math.max(bw, bh))
   const out = document.createElement('canvas')
   out.width = Math.round(bw * scale)
   out.height = Math.round(bh * scale)
   const octx = out.getContext('2d', { willReadFrequently: true })!
-  octx.drawImage(full, minX, minY, bw, bh, 0, 0, out.width, out.height)
+  octx.drawImage(clean, 0, 0, out.width, out.height)
   const outData = octx.getImageData(0, 0, out.width, out.height).data
+  let opaque = 0
+  for (let i = 3; i < outData.length; i += 4) if (outData[i] > 110) opaque++
 
   // WebP con alfa si el navegador lo soporta (Safari cae a PNG)
   let blob = await canvasToBlob(out, 'image/webp', 0.9)
@@ -96,7 +79,7 @@ export async function processPhoto(file: Blob, onProgress?: Progress): Promise<P
     previewUrl: URL.createObjectURL(blob),
     colorHex: dominantColor(outData),
     aspect: bh / bw,
-    fill: opaque / (bw * bh),
+    fill: opaque / (out.width * out.height),
     canvas: rgb,
   }
 }
