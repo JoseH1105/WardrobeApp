@@ -1,5 +1,5 @@
 import { dominantColor } from './color'
-import { cleanCutout } from './cutout'
+import { cleanCutout, floodRemoveBackground } from './cutout'
 
 export interface ProcessedImage {
   blob: Blob
@@ -47,6 +47,7 @@ export async function processPhoto(file: Blob, onProgress?: Progress): Promise<P
   onProgress?.('Recortando', 0.9)
 
   const full = await toCanvas(cut, 1024)
+  floodRemoveBackground(input, full)
   const clean = cleanCutout(full).canvas
   const bw = clean.width
   const bh = clean.height

@@ -123,3 +123,80 @@ export function cleanCutout(src: CanvasImageSource & { width: number; height: nu
     .sort((a, b) => b.area - a.area)
   return { canvas: out, parts }
 }
+
+/**
+ * Refuerza el recorte usando la foto original: "varita mágica" desde los bordes sobre
+ * el fondo (piso/pared liso). Lo alcanzado se vuelve transparente, incluido el hueco
+ * entre las piernas o entre manga y torso cuando se abre hacia el borde.
+ */
+export function floodRemoveBackground(original: HTMLCanvasElement, cut: HTMLCanvasElement) {
+  const W = original.width
+  const H = original.height
+  if (cut.width !== W || cut.height !== H) return
+  const o = original.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data
+  const cctx = cut.getContext('2d', { willReadFrequently: true })!
+  const ci = cctx.getImageData(0, 0, W, H)
+  const c = ci.data
+
+  // Color medio del borde = fondo
+  let br = 0
+  let bg = 0
+  let bb = 0
+  let n = 0
+  const border: number[] = []
+  for (let x = 0; x < W; x++) border.push(x, (H - 1) * W + x)
+  for (let y = 0; y < H; y++) border.push(y * W, y * W + W - 1)
+  for (const i of border) {
+    br += o[i * 4]
+    bg += o[i * 4 + 1]
+    bb += o[i * 4 + 2]
+    n++
+  }
+  br /= n
+  bg /= n
+  bb /= n
+
+  const dist = (i: number, r: number, g: number, b: number) =>
+    Math.abs(o[i * 4] - r) + Math.abs(o[i * 4 + 1] - g) + Math.abs(o[i * 4 + 2] - b)
+
+  const seen = new Uint8Array(W * H)
+  const stack: number[] = []
+  for (const i of border)
+    if (!seen[i] && dist(i, br, bg, bb) < 90) {
+      seen[i] = 1
+      stack.push(i)
+    }
+  let count = 0
+  while (stack.length) {
+    const i = stack.pop()!
+    count++
+    const x = i % W
+    const y = (i / W) | 0
+    const r = o[i * 4]
+    const g = o[i * 4 + 1]
+    const b = o[i * 4 + 2]
+    for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) {
+      if (j < 0 || seen[j]) continue
+      // Paso suave entre vecinos y sin alejarse demasiado del color de fondo
+      if (dist(j, r, g, b) < 20 && dist(j, br, bg, bb) < 110) {
+        seen[j] = 1
+        stack.push(j)
+      }
+    }
+  }
+  const frac = count / (W * H)
+  // Si casi no hay fondo liso o la inundación se comió la prenda, no se aplica
+  if (frac < 0.15 || frac > 0.97) return
+  // Si quitaría más de un tercio de lo que el modelo marcó como prenda (p. ej. camisa
+  // blanca sobre fondo blanco), se confía en el modelo
+  let opaque = 0
+  let removed = 0
+  for (let i = 0; i < W * H; i++)
+    if (c[i * 4 + 3] > 110) {
+      opaque++
+      if (seen[i]) removed++
+    }
+  if (opaque === 0 || removed / opaque > 0.35) return
+  for (let i = 0; i < W * H; i++) if (seen[i]) c[i * 4 + 3] = 0
+  cctx.putImageData(ci, 0, 0)
+}

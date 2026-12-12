@@ -101,7 +101,16 @@ function mapRows(
 }
 
 /** Medio ancho para prendas superiores: hombros constantes y luego el torso. */
-const upperHalf = (b: BodyGeom, y: number) => (y <= 116 ? lerpTable(b.torso, 116) : bodyHalf(b, y))
+function upperHalf(b: BodyGeom, y: number): number {
+  // Hombros: cubre el deltoides para que no quede hueco entre torso y manga
+  if (y <= 102) return lerpTable(b.armOuter, 102) * 0.95
+  if (y <= 135) return lerpTable(b.armOuter, y) * 0.95
+  if (y <= 165) {
+    const t = (y - 135) / 30
+    return lerpTable(b.armOuter, 135) * 0.95 * (1 - t) + bodyHalf(b, 165) * t
+  }
+  return bodyHalf(b, y)
+}
 
 function drawTop(ctx: CanvasRenderingContext2D, sh: Shape, b: BodyGeom, outer: boolean) {
   const { W, H } = sh
@@ -112,6 +121,15 @@ function drawTop(ctx: CanvasRenderingContext2D, sh: Shape, b: BodyGeom, outer: b
   if (!(tx1 - tx0 > W * 0.3)) {
     tx0 = 0
     tx1 = W - 1
+  }
+  // Mangas pegadas al cuerpo (foto de producto o doblada hacia abajo): la prenda ya está "de frente";
+  // se mapea completa al ancho cuerpo + brazos.
+  const upper = all.slice(Math.floor(H * 0.08), Math.floor(H * 0.45)).filter(Boolean) as [number, number][]
+  const upperW = Math.max(...upper.map((s) => s[1] - s[0]))
+  const hemW = tx1 - tx0
+  if (hemW > upperW * 0.82) {
+    drawFrontTop(ctx, sh, b, outer)
+    return
   }
   const torsoW = tx1 - tx0
   const tSpans = sh.spans(tx0, tx1)
@@ -126,8 +144,16 @@ function drawTop(ctx: CanvasRenderingContext2D, sh: Shape, b: BodyGeom, outer: b
     if (rx1 <= rx0) continue
     const n = sh.count(rx0, rx1)
     if (n < total * 0.03) continue
-    // Eje de la manga: de la esquina del hombro hacia su centroide
-    const attach: [number, number] = [side < 0 ? tx0 : tx1, ty0 + torsoW * 0.1]
+    // Eje de la manga: del centro de la sisa (raíz junto al torso) hacia el centroide de la manga
+    const rootX = side < 0 ? Math.max(0, tx0 - 3) : Math.min(W - 1, tx1 + 3)
+    let r0 = -1
+    let r1 = -1
+    for (let y = 0; y < H; y++)
+      if (sh.on(rootX, y)) {
+        if (r0 < 0) r0 = y
+        r1 = y
+      }
+    const attach: [number, number] = [side < 0 ? tx0 : tx1, r0 < 0 ? ty0 + torsoW * 0.1 : (r0 + r1) / 2]
     let mx = 0
     let my = 0
     for (let y = 0; y < H; y++)
@@ -153,8 +179,14 @@ function drawTop(ctx: CanvasRenderingContext2D, sh: Shape, b: BodyGeom, outer: b
     sctx.drawImage(sh.canvas, 0, 0)
     if (side < 0) sctx.clearRect(tx0, 0, W - tx0, H)
     else sctx.clearRect(0, 0, tx1 + 1, H)
+    // Quita lo que queda "detrás" de la sisa (restos del hombro), que al girar saldría hacia arriba
+    const sd = sctx.getImageData(0, 0, W, H)
+    for (let y = 0; y < H; y++)
+      for (let x = rx0; x <= rx1; x++)
+        if ((x - attach[0]) * ux + (y - attach[1]) * uy < L * 0.04) sd.data[(y * W + x) * 4 + 3] = 0
+    sctx.putImageData(sd, 0, 0)
 
-    const S: [number, number] = [CX + side * b.shoulder[0], b.shoulder[1]]
+    const S: [number, number] = [CX + side * b.shoulder[0], b.shoulder[1] + 10]
     const Wr: [number, number] = [CX + side * b.wrist[0], b.wrist[1]]
     const armLen = Math.hypot(Wr[0] - S[0], Wr[1] - S[1])
     const lenFrac = clamp(L / torsoW / 1.05, 0.12, 1.04)
@@ -193,6 +225,24 @@ function drawTop(ctx: CanvasRenderingContext2D, sh: Shape, b: BodyGeom, outer: b
   )
 }
 
+/** Superior con mangas hacia abajo: filas completas → ancho de torso + brazos. */
+function drawFrontTop(ctx: CanvasRenderingContext2D, sh: Shape, b: BodyGeom, outer: boolean) {
+  const { W, H } = sh
+  const spans = smooth(sh.spans(), Math.max(2, Math.round(H * 0.015)))
+  const ref = spans.slice(Math.floor(H * 0.3), Math.floor(H * 0.6)).filter(Boolean) as [number, number][]
+  const refW = median(ref.map((s) => s[1] - s[0])) || W
+  const ease = outer ? 1.08 : 1.04
+  const top = b.neckY + 1
+  const fullHalf = (y: number) =>
+    y <= 116 ? lerpTable(b.armOuter, Math.max(y, 116)) : y <= b.wrist[1] + 12 ? lerpTable(b.armOuter, y) : bodyHalf(b, y) * 1.12
+  const len = (H / refW) * 2 * fullHalf(170) * ease
+  const hem = clamp(top + len, b.waistY + 8, outer ? 410 : b.crotchY + 30)
+  mapRows(ctx, sh.canvas, 0, H - 1, top, hem, () => [0, W - 1], (y) => {
+    const h = fullHalf(y) * ease
+    return [CX - h, CX + h]
+  })
+}
+
 /** Busca la entrepierna: primera fila con hueco central entre piernas. */
 function findCrotch(sh: Shape): { row: number; split: number[] } | null {
   const { W, H } = sh
@@ -227,20 +277,30 @@ function findCrotch(sh: Shape): { row: number; split: number[] } | null {
 
 function drawBottom(ctx: CanvasRenderingContext2D, sh: Shape, b: BodyGeom) {
   const { W, H } = sh
-  const spans = smooth(sh.spans(), Math.max(2, Math.round(H * 0.01)))
-  const topRows = spans.slice(0, Math.max(3, Math.floor(H * 0.05))).filter(Boolean) as [number, number][]
-  const waistW = median(topRows.map((s) => s[1] - s[0])) || W
+  const spans = smooth(sh.spans(), Math.max(2, Math.round(H * 0.02)))
+  // Ancho de cintura: percentil alto de las primeras filas (ignora presillas y ruido)
+  const topW = (spans.slice(0, Math.max(5, Math.floor(H * 0.15))).filter(Boolean) as [number, number][])
+    .map((s) => s[1] - s[0])
+    .sort((a, c) => a - c)
+  const waistW = Math.max(topW[Math.floor(topW.length * 0.8)] ?? W, W * 0.6)
   const waistDst = b.waistY + 6
   const hipHalf = (y: number) => bodyHalf(b, y) * 1.08
   const sx = (2 * hipHalf(waistDst)) / waistW
-  const crotch = findCrotch(sh)
+  let crotch = findCrotch(sh)
+  // Sin hueco visible (recorte relleno): si es largo, son piernas; se parte al centro
+  if (!crotch && H / W > 1.4) {
+    const row = Math.floor(H * 0.3)
+    const split = spans.map((s) => (s ? (s[0] + s[1]) / 2 : W / 2))
+    crotch = { row, split }
+  }
 
   if (!crotch) {
     // Falda: un solo tubo que puede abrirse
     const hem = clamp(waistDst + (H / waistW) * 2 * hipHalf(waistDst) * 0.9, b.hipY + 10, b.ankleY + 4)
     mapRows(ctx, sh.canvas, 0, H - 1, waistDst, hem, (sy) => spans[sy], (y, sy) => {
       const s = spans[sy]!
-      const h = Math.max(bodyHalf(b, y) * 1.08, ((s[1] - s[0]) / 2) * sx)
+      const body = bodyHalf(b, y) * 1.08
+      const h = clamp(((s[1] - s[0]) / 2) * sx, body, body * 1.9)
       return [CX - h, CX + h]
     })
     return
@@ -273,7 +333,7 @@ function drawBottom(ctx: CanvasRenderingContext2D, sh: Shape, b: BodyGeom) {
         const outer = lerpTable(b.legOuter, y) * 1.08 + 1
         const inner = Math.max(0, lerpTable(b.legInner, y) - 1.5)
         const bodyW = outer - inner
-        const w = Math.max(bodyW, srcLegW * sx)
+        const w = clamp(srcLegW * sx, bodyW, bodyW * 1.6)
         const c = (outer + inner) / 2
         const x0 = c - w / 2
         const x1 = c + w / 2

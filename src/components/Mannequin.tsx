@@ -25,7 +25,7 @@ function bodyPath(kind: Kind) {
     const side = BODIES[kind].side
     const right = side.map(([x, y]) => [100 + x, y] as Pt)
     const left = side
-      .slice(0, -1)
+      .slice(side[0][0] === 0 ? 1 : 0, -1)
       .reverse()
       .map(([x, y]) => [100 - x, y] as Pt)
     d = closedSmoothPath([...right, ...left])
@@ -99,7 +99,6 @@ export default function Mannequin({ kind, garments = [] }: { kind: Kind; garment
           ))}
         </g>
       </g>
-      <ellipse cx="100" cy={b.head.cy} rx={b.head.rx} ry={b.head.ry} fill={`url(#${id}-head)`} />
 
       <g filter={`url(#${id}-shadow)`}>
         {layers.map((g) => {
