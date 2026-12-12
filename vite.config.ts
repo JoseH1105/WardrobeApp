@@ -3,8 +3,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// GitHub Pages sirve el sitio en /armario/
-const base = process.env.BASE_PATH ?? '/armario/'
+// GitHub Pages sirve el sitio en /WardrobeApp/
+const base = process.env.BASE_PATH ?? '/WardrobeApp/'
 
 export default defineConfig({
   base,

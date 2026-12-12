@@ -29,7 +29,7 @@ npm test
 
 1. Settings → Pages → Source: **GitHub Actions**.
 2. Settings → Secrets and variables → Actions → **Variables**: `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
-3. Push a `main`. URL: `https://<usuario>.github.io/armario/`.
+3. Push a `main`. URL: `https://joseh1105.github.io/WardrobeApp/`.
 
 La anon key es pública por diseño; la seguridad la dan las políticas RLS del SQL.
 
